@@ -1,6 +1,6 @@
 """Build pledge.html and bag.html from the homepage shell, and point the homepage at them."""
-import re
-ROOT = 'D:\\MY work\\TakTek\\2026\\family-pledge\\'
+import os, re
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 idx = open(ROOT + 'index.html', encoding='utf-8').read()
 V = int(re.search(r'world\.css\?v=(\d+)', idx).group(1)) + 1
 

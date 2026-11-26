@@ -1,7 +1,7 @@
 """Collect every Arabic string a visitor can see on the site pages: text nodes, a few attributes, and strings built in JS."""
 import re, json, os
 from html.parser import HTMLParser
-ROOT = 'D:\\MY work\\TakTek\\2026\\family-pledge\\'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = ['index.html', 'pledge.html', 'bag.html', 'about.html', 'participants.html', 'projects.html', 'news.html', 'contact.html']
 JS = ['assets\\js\\world.js', 'assets\\js\\pages.js', 'assets\\js\\fp.js', 'assets\\js\\home.js']
