@@ -110,7 +110,7 @@
         alpha = f * (0.86 + 0.14 * sin(uTime * 1.3 + seed * 50.0)) + f * uCharge * 0.3 + f * uGlow * 0.12;
       } else if (kind < 3.5) {                // far dust
         pos = aA; pos.xy += uPar * 0.16 * seed;
-        alpha = uStars * (0.22 + 0.2 * sin(uTime * (0.5 + seed) + seed * 90.0));
+        alpha = uStars * (0.3 + 0.24 * sin(uTime * (0.5 + seed) + seed * 90.0));
       } else {                                // a thread to Palestine
         vec3 home = uRot * aB;
         pos = home;
@@ -132,15 +132,27 @@
     void main() { float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vColor * vAlpha * a * a, 1.0); }`;
   const SKY_VS = 'attribute vec2 aP; void main() { gl_Position = vec4(aP, 0.0, 1.0); }';
   const SKY_FS = `
-    precision mediump float; uniform vec2 uC; uniform float uR, uForm, uCharge, uGlow;
+    precision mediump float; uniform vec2 uC; uniform float uR, uForm, uCharge, uGlow, uTime, uTop;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    float noise(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+    float cloud(vec2 x) { return 0.55 * noise(x) + 0.3 * noise(x * 2.1 + 3.7) + 0.15 * noise(x * 4.3 - 1.3); }
     void main() {
       vec2 p = gl_FragCoord.xy - uC; float d = length(p) / uR;
       vec3 c = mix(vec3(0.052, 0.172, 0.220), vec3(0.024, 0.094, 0.125), smoothstep(0.0, 3.6, d * 1.9));
+      // the sky around the world: two slow clouds in the logo's colours and a faint band of light, never brighter than the globe
+      vec2 q = p / uR; float drift = uTime * 0.025;
+      float soft = cloud(q * 0.8 + vec2(drift, -drift * 0.7));
+      vec2 toTeal = q - vec2(-1.9, 1.35), toRose = q - vec2(1.85, -1.45);
+      c += vec3(0.13, 0.42, 0.53) * 0.17 * exp(-dot(toTeal, toTeal) * 0.32) * (0.45 + soft) * uForm;
+      c += vec3(0.69, 0.23, 0.38) * 0.12 * exp(-dot(toRose, toRose) * 0.38) * (0.35 + soft) * uForm;
+      float band = q.y * 0.85 + q.x * 0.4 - 0.15;
+      c += vec3(0.55, 0.7, 0.78) * 0.045 * exp(-band * band * 0.5) * smoothstep(0.25, 0.85, cloud(q * 1.6 - drift)) * uForm;
       c *= 1.0 - 0.45 * uForm * smoothstep(1.03, 0.97, d);                                    // the globe's own night
       float rim = (d - 1.0) * 9.0;
       c += vec3(0.25, 0.62, 0.72) * 0.11 * uForm * exp(-rim * rim);                           // its thin air
       c += vec3(0.96, 0.72, 0.25) * (0.04 + 0.14 * uCharge + 0.03 * uGlow) * uForm * exp(-d * d * 0.55);
+      c = mix(vec3(0.024, 0.094, 0.125), c, smoothstep(0.0, uR * 0.45, uTop - gl_FragCoord.y));   // the top edge meets the header's night
       c += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
       gl_FragColor = vec4(c, 1.0);
     }`;
@@ -200,9 +212,10 @@
   const threads = () => lit.forEach((place, i) => arc(place.at, i + 1, rand(), (p, ...rest) => add(p, p, ...rest)));
 
   const stars = () => {
-    for (let i = 0, n = small ? 420 : 900; i < n; i++) {
+    for (let i = 0, n = small ? 650 : 1500; i < n; i++) {
       const p = [(rand() - 0.5) * 22, (rand() - 0.5) * 16, -2 - rand() * 5];
-      add(p, p, [0.62, 0.78, 0.84], 3, 0.9 + rand() * 1.3, rand());
+      const bright = rand() < 0.05;   // a few nearer stars, warmer and larger
+      add(p, p, bright ? [0.95, 0.88, 0.72] : [0.62, 0.78, 0.84], 3, bright ? 2.4 + rand() * 1.4 : 0.9 + rand() * 1.3, rand());
     }
   };
 
@@ -269,7 +282,7 @@
     for (let i = 1; i < 5; i++) gl.disableVertexAttribArray(i);
     gl.uniform2f(sky.u.uC, view.cx * view.dpr, (view.h - view.cy) * view.dpr);
     gl.uniform1f(sky.u.uR, view.scale * S.zoom * view.dpr);
-    gl.uniform1f(sky.u.uForm, S.form); gl.uniform1f(sky.u.uCharge, S.charge); gl.uniform1f(sky.u.uGlow, S.glow);
+    gl.uniform1f(sky.u.uForm, S.form); gl.uniform1f(sky.u.uCharge, S.charge); gl.uniform1f(sky.u.uGlow, S.glow); gl.uniform1f(sky.u.uTime, time); gl.uniform1f(sky.u.uTop, canvas.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     if (!count) return;
@@ -381,11 +394,120 @@
   const done = $('.hl__done');
   let signed = false, pressing = 0, pressed = 0, handHeld = false;
 
+  /* ---------- the country picker: flags and a search in any language, laid over the plain select ---------- */
+  // Folds what people do not type: case, Latin accents (Türkiye), Arabic vowel marks and letter variants.
+  const fold = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '')
+    .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064a').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064a')
+    .replace(/\u0131/g, 'i').replace(/\s+/g, ' ').trim();
+  const pick = (() => {
+    const box = countrySelect.closest('.hl-pick');
+    const btn = box && $('.hl-pick__btn', box);
+    if (!btn) return { focus: () => countrySelect.focus(), sync: () => {} };
+    const pop = $('.hl-pick__pop', box), q = $('.hl-pick__q', box), list = $('.hl-pick__list', box), none = $('.hl-pick__none', box);
+    const flagImg = $('.hl-pick__flag', box), val = $('.hl-pick__val', box), base = box.dataset.flags;
+    const flag = (iso) => `${base}/${iso}.svg`;
+    let open = false, active = 0, results = [];
+    // read when opened: a page translated in the browser renames the options after this script runs
+    const countries = () => [...countrySelect.options].filter((o) => o.value).map((o) => {
+      const name = o.textContent.trim();
+      return { iso: o.value, name, first: fold(name), key: fold(name + ' ' + (data.names?.[o.value] || '')) };
+    });
+    const find = () => {
+      const all = countries(), term = fold(q.value);
+      if (!term) return all;
+      const rank = (c) => (c.first.startsWith(term) ? 0 : (' ' + c.first).includes(' ' + term) ? 1 : 2);
+      return all.filter((c) => c.key.includes(term)).sort((a, b) => rank(a) - rank(b));
+    };
+    const paint = () => {
+      results = find();
+      active = Math.min(active, Math.max(0, results.length - 1));
+      const chosen = countrySelect.value;
+      list.replaceChildren(...results.map((c, i) => {
+        const li = document.createElement('li');
+        li.id = 'hl-country-' + c.iso; li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', c.iso === chosen ? 'true' : 'false');
+        li.className = i === active ? 'is-active' : '';
+        const img = new Image(22, 22); img.src = flag(c.iso); img.alt = ''; img.loading = i < 12 ? 'eager' : 'lazy'; img.decoding = 'async'; img.className = 'hl-pick__flag';
+        const name = document.createElement('span'); name.textContent = c.name;
+        li.append(img, name);
+        li.addEventListener('mousemove', () => { if (active !== i) { active = i; mark(); } });
+        li.addEventListener('click', () => choose(c));
+        return li;
+      }));
+      none.hidden = results.length > 0;
+      mark();
+    };
+    const mark = () => {
+      [...list.children].forEach((li, i) => li.classList.toggle('is-active', i === active));
+      const li = list.children[active];
+      if (li) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else q.removeAttribute('aria-activedescendant');
+    };
+    // opens upwards when the hero has more room above the field than below it
+    const place = () => {
+      const b = btn.getBoundingClientRect(), hero = root.getBoundingClientRect();
+      const below = Math.min(innerHeight, hero.bottom) - b.bottom, above = b.top - Math.max(0, hero.top);
+      box.classList.toggle('is-up', below < 340 && above > below);
+    };
+    const show = (typed = '') => {
+      if (open) return;
+      open = true; place(); q.value = typed;
+      const at = countries().findIndex((c) => c.iso === countrySelect.value);
+      active = typed ? 0 : Math.max(0, at);
+      pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      paint();
+      requestAnimationFrame(() => { if (open) { q.focus({ preventScroll: true }); mark(); } });
+    };
+    const hide = (refocus) => {
+      if (!open) return;
+      open = false; pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (refocus) btn.focus({ preventScroll: true });
+    };
+    const sync = () => {
+      const o = countrySelect.selectedOptions[0];
+      const chosen = o && o.value;
+      val.textContent = o ? o.textContent.trim() : '';
+      val.classList.toggle('is-empty', !chosen);
+      flagImg.hidden = !chosen;
+      if (chosen) flagImg.src = flag(o.value);
+      btn.toggleAttribute('aria-invalid', countrySelect.getAttribute('aria-invalid') === 'true');
+    };
+    const choose = (c) => {
+      if (!c) return;
+      countrySelect.value = c.iso;
+      countrySelect.dispatchEvent(new Event('input', { bubbles: true }));
+      sync(); hide(true);
+    };
+    btn.addEventListener('click', () => (open ? hide(true) : show()));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); show(e.key); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); }
+    });
+    q.addEventListener('input', () => { active = 0; list.scrollTop = 0; paint(); });
+    q.addEventListener('keydown', (e) => {
+      const n = results.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { active = (active + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; mark(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); choose(results[active]); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(true); }
+      else if (e.key === 'Tab') hide(false);
+    });
+    document.addEventListener('pointerdown', (e) => { if (open && !box.contains(e.target)) hide(false); });
+    addEventListener('resize', () => open && place());
+    countrySelect.addEventListener('input', sync);
+    new MutationObserver(sync).observe(countrySelect, { attributes: true, attributeFilter: ['aria-invalid'] });
+    // the select stays in the form for anything that reads it, out of sight and out of the tab order
+    countrySelect.tabIndex = -1; countrySelect.setAttribute('aria-hidden', 'true');
+    btn.hidden = false; box.classList.add('is-on');
+    // the page's own dictionary may rename the placeholder after this runs: follow it
+    new MutationObserver(() => { if (!countrySelect.value) sync(); }).observe(countrySelect, { childList: true, subtree: true, characterData: true });
+    sync();
+    return { focus: () => btn.focus(), sync };
+  })();
+
   const ready = () => {
     const name = nameInput.value.trim();
     nameInput.removeAttribute('aria-invalid'); countrySelect.removeAttribute('aria-invalid'); msg.textContent = '';
     if (name.length < 2) { nameInput.setAttribute('aria-invalid', 'true'); msg.textContent = text.nameFirst; nameInput.focus(); return null; }
-    if (!data.places[countrySelect.value]) { countrySelect.setAttribute('aria-invalid', 'true'); msg.textContent = text.countryFirst; countrySelect.focus(); return null; }
+    if (!data.places[countrySelect.value]) { countrySelect.setAttribute('aria-invalid', 'true'); msg.textContent = text.countryFirst; pick.focus(); return null; }
     return { name, iso: countrySelect.value, country: countrySelect.selectedOptions[0].textContent.trim() };
   };
 
@@ -446,6 +568,7 @@
     tween('turn', 0, 1400, 0, ease.inOut); tween('glow', 0, 800);
     showCounts(1);
     nameInput.focus({ preventScroll: true });
+    pick.sync();
   };
 
   /* pressing the seal: held with a finger or a mouse; from the keyboard one press fills it by itself */
