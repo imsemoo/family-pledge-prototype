@@ -642,3 +642,17 @@ html[dir="rtl"] .call__cast { padding: 0.3rem 0.35rem 0.3rem 1rem; }
 .call__sheet b { font-size: 17cqw; }
 .call__sheet small { font-size: max(0.62rem, 6cqw); }
 .call__sheet em { font-size: max(0.56rem, 5cqw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the register of signatures sits under the same night sky as the home hero */
+.numbers { background:
+  radial-gradient(60% 45% at 12% 8%, rgb(64 157 183 / 0.26), transparent 70%),
+  radial-gradient(55% 40% at 92% 96%, rgb(176 58 98 / 0.2), transparent 70%),
+  radial-gradient(1.2px 1.2px at 18% 22%, rgb(238 244 246 / 0.7) 50%, transparent 51%),
+  radial-gradient(1px 1px at 72% 14%, rgb(238 244 246 / 0.6) 50%, transparent 51%),
+  radial-gradient(1.4px 1.4px at 86% 38%, rgb(249 216 146 / 0.8) 50%, transparent 51%),
+  radial-gradient(1px 1px at 8% 64%, rgb(238 244 246 / 0.55) 50%, transparent 51%),
+  radial-gradient(1.2px 1.2px at 34% 88%, rgb(238 244 246 / 0.6) 50%, transparent 51%),
+  radial-gradient(1px 1px at 58% 6%, rgb(238 244 246 / 0.5) 50%, transparent 51%),
+  radial-gradient(1.3px 1.3px at 94% 72%, rgb(238 244 246 / 0.65) 50%, transparent 51%),
+  radial-gradient(1px 1px at 46% 94%, rgb(249 216 146 / 0.7) 50%, transparent 51%),
+  radial-gradient(120% 90% at 50% 50%, #0d2c38 0%, #081f29 55%, #061820 100%); }

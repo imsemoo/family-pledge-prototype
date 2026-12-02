@@ -132,7 +132,12 @@
     void main() { float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vColor * vAlpha * a * a, 1.0); }`;
   const SKY_VS = 'attribute vec2 aP; void main() { gl_Position = vec4(aP, 0.0, 1.0); }';
   const SKY_FS = `
-    precision mediump float; uniform vec2 uC; uniform float uR, uForm, uCharge, uGlow, uTime, uTop;
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    uniform vec2 uC; uniform float uR, uForm, uCharge, uGlow, uTime, uTop;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float noise(vec2 x) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -245,14 +250,17 @@
   /* ---------- drawing ---------- */
   let sky, dots, buffer, quad, count = 0, spare = 0, view = { w: 1, h: 1, dpr: 1, cx: 0, cy: 0, scale: 100, ox: 0, oy: 0, os: 1 };
   const rot = new Float32Array(9);
-  const idle = { lat: 20, lng: 31 };
+  const idle = { lat: 20, lng: 31 }, eye = { lat: 0, lng: 0 };
 
   const turnTo = (time) => {
     const sway = reduced ? 0 : Math.sin(time * 0.1) * 20;
-    let lng = S.to.lng; while (lng - idle.lng > 180) lng -= 360; while (lng - idle.lng < -180) lng += 360;
+    // where the globe is asked to look: followed, not jumped to, once it has already turned away from its own drift
+    if (reduced || S.turn < 0.02) { eye.lat = S.to.lat; eye.lng = S.to.lng; }
+    else { let gap = S.to.lng - eye.lng; while (gap > 180) gap -= 360; while (gap < -180) gap += 360; eye.lng += gap * 0.09; eye.lat += (S.to.lat - eye.lat) * 0.09; }
+    let lng = eye.lng; while (lng - idle.lng > 180) lng -= 360; while (lng - idle.lng < -180) lng += 360;
     // the entrance looks straight at Palestine (aim), then eases out to the wider view
     const homeLat = idle.lat + (data.heart.lat - idle.lat) * S.aim, homeLng = idle.lng + (data.heart.lng - idle.lng) * S.aim;
-    const lat = Math.max(-60, Math.min(60, (homeLat + (S.to.lat - homeLat) * S.turn) * 0.6 + pointer.y * 4 + drag.lat));
+    const lat = Math.max(-60, Math.min(60, (homeLat + (eye.lat - homeLat) * S.turn) * 0.6 + pointer.y * 4 + drag.lat));
     const lon = homeLng + sway * (1 - S.turn) * (1 - S.aim) + (lng - idle.lng) * S.turn - pointer.x * 7 - drag.lng;
     const a = lat * RAD, b = -lon * RAD, sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b);
     rot.set([cb, sa * sb, -ca * sb, 0, ca, sa, sb, -sa * cb, ca * cb]);   // column by column
@@ -304,7 +312,7 @@
   };
 
   /* ---------- the labels on the globe ---------- */
-  const heartLabel = $('[data-heart]'), tip = $('[data-tip]'), mine = $('[data-mine]');
+  const heartLabel = $('[data-heart]'), tip = $('[data-tip]');
   let called = null;   // the country whose turn it is to answer, named on the globe for a moment
   const labels = () => {
     const h = place(heart);
@@ -320,9 +328,10 @@
       let reach = small ? 30 : 22;
       lit.forEach((country) => { const p = place(country.at); const d = Math.hypot(p.x - mx, p.y - my); if (p.z > 0.1 && d < reach) { reach = d; best = { country, p }; } });
     }
-    if (!best && called && !signed) { const p = place(called.at); if (p.z > 0.15) best = { country: called, p }; }
-    mine.classList.toggle('is-on', !!m && m.z > 0.1);
-    if (m && m.z > 0.1) mine.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
+    const named = shown_ || called;   // a country picked from the list beside the globe comes before the one whose turn it is
+    if (!best && named && !signed) { const p = place(named.at); if (p.z > 0.15) best = { country: named, p }; }
+    mine?.classList.toggle('is-on', !!m && m.z > 0.1);
+    if (mine && m && m.z > 0.1) mine.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
     tip.classList.toggle('is-on', !!best);
     if (best) {
       const words = best.country.label ? `${say(best.country.name)} · ${best.country.label}` : say(best.country.name);
@@ -345,7 +354,7 @@
       drag.lng += drag.vx; drag.lat = Math.max(-45, Math.min(45, drag.lat + drag.vy)); drag.vx *= 0.94; drag.vy *= 0.9;
       if (now > drag.rest) { drag.lng *= 0.985; drag.lat *= 0.97; }
     }
-    if (!reduced && !signed && !drag.on && now > nextCall && S.lit >= LIT) call(now);
+    if (!reduced && !signed && !drag.on && !shown_ && now > nextCall && S.lit >= LIT) call(now);
     draw(now / 1000);
     labels();
     if (!reduced || tweens.length) wake();
@@ -362,6 +371,46 @@
     tween('ping', 1, 2400, 0, ease.line, () => { S.ping = 0; called = null; });
   };
 
+  /* a list of countries beside the globe (the participants page): pointing at a name turns the world to it, a click keeps it there */
+  const board = root.closest('[data-wmap]');
+  const kept = () => board?.dataset.kept || null;   // the list's own script (pages.js) records the name that was clicked
+  let shown_ = null;
+  const showCountry = (iso) => {
+    const country = iso ? lit.find((c) => c.iso === iso) : null;
+    if (country === shown_) return;
+    shown_ = country; called = null;
+    if (!country) { tween('turn', 0, 1200, 0, ease.inOut); return; }
+    S.to = { lat: Math.max(-50, Math.min(58, country.lat)), lng: country.lng };
+    Object.assign(drag, { lng: 0, lat: 0, vx: 0, vy: 0 });
+    S.pingAt = country.at; S.ping = 0;
+    tween('turn', 1, 900, 0, ease.inOut);
+    tween('ping', 1, 1800, 200, ease.line, () => { S.ping = 0; });
+  };
+  board?.querySelectorAll('.wm__list [data-wm]').forEach((name) => {
+    const iso = name.dataset.wm;
+    name.addEventListener('mouseenter', () => showCountry(iso));
+    name.addEventListener('focus', () => showCountry(iso));
+    name.addEventListener('mouseleave', () => showCountry(kept()));
+    name.addEventListener('blur', () => showCountry(kept()));
+    name.addEventListener('click', () => showCountry(iso));
+  });
+  /* arriving from a sealed pledge ("#light-eg"): the globe turns to the family's country once it has gathered, and keeps it */
+  const arriving = (location.hash.match(/^#light-([a-z]{2})$/) || [])[1];
+  let met = false;
+  const greet = () => {
+    const name = arriving && board?.querySelector(`.wm__list [data-wm="${arriving}"]`);
+    if (!name || met || kept()) return;   // once, and never over a country the visitor has already picked
+    met = true;
+    name.click();   // the list's own script marks and keeps it; ours turns the globe
+  };
+
+  /* a hand on the globe lets go of the country picked from the list, here and in the list */
+  const letGo = () => {
+    if (!shown_) return;
+    shown_ = null;
+    if (board) { delete board.dataset.kept; board.querySelectorAll('.wm__list .is-on, .wm__pin.is-on').forEach((el) => el.classList.remove('is-on')); }
+  };
+
   /* ---------- the entrance ---------- */
   let opening = 0;
   const show = () => root.classList.add('is-on');
@@ -369,10 +418,10 @@
     clearTimeout(opening);
     if (signed) { Object.assign(S, { stars: 1, form: 1, hands: 1 }); show(); wake(); return; }   // sealed before the scene was ready: keep that light
     Object.assign(S, { stars: 0, form: 0, lit: 0, hands: 0, drop: 0, wave: -1, glow: 0, turn: 0, charge: 0, zoom: 1, aim: 0, burst: -1, ping: 0 });
-    Object.assign(drag, { lng: 0, lat: 0, vx: 0, vy: 0 }); called = null;
+    Object.assign(drag, { lng: 0, lat: 0, vx: 0, vy: 0 }); called = null; shown_ = null;
     tweens = [];
     root.classList.remove('is-on');
-    if (reduced) { Object.assign(S, { stars: 1, form: 1, lit: LIT, hands: 1 }); show(); showCounts(1); wake(); return; }
+    if (reduced) { Object.assign(S, { stars: 1, form: 1, lit: LIT, hands: 1 }); show(); showCounts(1); wake(); greet(); return; }
     showCounts(0);
     // one light in the dark, close up: Palestine. Then the eye pulls back, the world gathers around it and answers.
     Object.assign(S, { zoom: 2.7, aim: 1 });
@@ -380,7 +429,7 @@
     tween('lit', 0.45, 900, 150);
     tween('form', 1, 2800, 500, ease.inOut);
     tween('zoom', 1, 3600, 700, ease.inOut);
-    tween('aim', 0, 3600, 700, ease.inOut, () => tween('lit', LIT, 2600, 0, ease.inOut));
+    tween('aim', 0, 3600, 700, ease.inOut, () => tween('lit', LIT, 2600, 0, ease.inOut, greet));
     tween('hands', 1, 2600, 3300, ease.line);
     nextCall = performance.now() + 9500;
     opening = setTimeout(show, 3000);
@@ -390,221 +439,229 @@
   };
 
   /* ---------- signing ---------- */
-  const form = $('.hl__sign'), nameInput = $('[data-hl-family]', form), countrySelect = $('[data-hl-country]', form), seal = $('.hl__seal', form), msg = $('.hl__msg', form);
-  const done = $('.hl__done');
-  let signed = false, pressing = 0, pressed = 0, handHeld = false;
+  let signed = false;
+  const mine = $('[data-mine]');
+  // only the home page signs: elsewhere the world is there to be looked at
+  if ($('.hl__sign')) {
+    const form = $('.hl__sign'), nameInput = $('[data-hl-family]', form), countrySelect = $('[data-hl-country]', form), seal = $('.hl__seal', form), msg = $('.hl__msg', form);
+    const done = $('.hl__done');
+    let pressing = 0, pressed = 0, handHeld = false;
 
-  /* ---------- the country picker: flags and a search in any language, laid over the plain select ---------- */
-  // Folds what people do not type: case, Latin accents (Türkiye), Arabic vowel marks and letter variants.
-  const fold = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '')
-    .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064a').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064a')
-    .replace(/\u0131/g, 'i').replace(/\s+/g, ' ').trim();
-  const pick = (() => {
-    const box = countrySelect.closest('.hl-pick');
-    const btn = box && $('.hl-pick__btn', box);
-    if (!btn) return { focus: () => countrySelect.focus(), sync: () => {} };
-    const pop = $('.hl-pick__pop', box), q = $('.hl-pick__q', box), list = $('.hl-pick__list', box), none = $('.hl-pick__none', box);
-    const flagImg = $('.hl-pick__flag', box), val = $('.hl-pick__val', box), base = box.dataset.flags;
-    const flag = (iso) => `${base}/${iso}.svg`;
-    let open = false, active = 0, results = [];
-    // read when opened: a page translated in the browser renames the options after this script runs
-    const countries = () => [...countrySelect.options].filter((o) => o.value).map((o) => {
-      const name = o.textContent.trim();
-      return { iso: o.value, name, first: fold(name), key: fold(name + ' ' + (data.names?.[o.value] || '')) };
-    });
-    const find = () => {
-      const all = countries(), term = fold(q.value);
-      if (!term) return all;
-      const rank = (c) => (c.first.startsWith(term) ? 0 : (' ' + c.first).includes(' ' + term) ? 1 : 2);
-      return all.filter((c) => c.key.includes(term)).sort((a, b) => rank(a) - rank(b));
-    };
-    const paint = () => {
-      results = find();
-      active = Math.min(active, Math.max(0, results.length - 1));
-      const chosen = countrySelect.value;
-      list.replaceChildren(...results.map((c, i) => {
-        const li = document.createElement('li');
-        li.id = 'hl-country-' + c.iso; li.setAttribute('role', 'option');
-        li.setAttribute('aria-selected', c.iso === chosen ? 'true' : 'false');
-        li.className = i === active ? 'is-active' : '';
-        const img = new Image(22, 22); img.src = flag(c.iso); img.alt = ''; img.loading = i < 12 ? 'eager' : 'lazy'; img.decoding = 'async'; img.className = 'hl-pick__flag';
-        const name = document.createElement('span'); name.textContent = c.name;
-        li.append(img, name);
-        li.addEventListener('mousemove', () => { if (active !== i) { active = i; mark(); } });
-        li.addEventListener('click', () => choose(c));
-        return li;
-      }));
-      none.hidden = results.length > 0;
-      mark();
-    };
-    const mark = () => {
-      [...list.children].forEach((li, i) => li.classList.toggle('is-active', i === active));
-      const li = list.children[active];
-      if (li) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else q.removeAttribute('aria-activedescendant');
-    };
-    // opens upwards when the hero has more room above the field than below it
-    const place = () => {
-      const b = btn.getBoundingClientRect(), hero = root.getBoundingClientRect();
-      const below = Math.min(innerHeight, hero.bottom) - b.bottom, above = b.top - Math.max(0, hero.top);
-      box.classList.toggle('is-up', below < 340 && above > below);
-    };
-    const show = (typed = '') => {
-      if (open) return;
-      open = true; place(); q.value = typed;
-      const at = countries().findIndex((c) => c.iso === countrySelect.value);
-      active = typed ? 0 : Math.max(0, at);
-      pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
-      paint();
-      requestAnimationFrame(() => { if (open) { q.focus({ preventScroll: true }); mark(); } });
-    };
-    const hide = (refocus) => {
-      if (!open) return;
-      open = false; pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
-      if (refocus) btn.focus({ preventScroll: true });
-    };
-    const sync = () => {
-      const o = countrySelect.selectedOptions[0];
-      const chosen = o && o.value;
-      val.textContent = o ? o.textContent.trim() : '';
-      val.classList.toggle('is-empty', !chosen);
-      flagImg.hidden = !chosen;
-      if (chosen) flagImg.src = flag(o.value);
-      btn.toggleAttribute('aria-invalid', countrySelect.getAttribute('aria-invalid') === 'true');
-    };
-    const choose = (c) => {
-      if (!c) return;
-      countrySelect.value = c.iso;
-      countrySelect.dispatchEvent(new Event('input', { bubbles: true }));
-      sync(); hide(true);
-    };
+    /* ---------- the country picker: flags and a search in any language, laid over the plain select ---------- */
+    // Folds what people do not type: case, Latin accents (Türkiye), Arabic vowel marks and letter variants.
+    const fold = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064a').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064a')
+      .replace(/\u0131/g, 'i').replace(/\s+/g, ' ').trim();
+    const pick = (() => {
+      const box = countrySelect.closest('.hl-pick');
+      const btn = box && $('.hl-pick__btn', box);
+      if (!btn) return { focus: () => countrySelect.focus(), sync: () => {} };
+      const pop = $('.hl-pick__pop', box), q = $('.hl-pick__q', box), list = $('.hl-pick__list', box), none = $('.hl-pick__none', box);
+      const flagImg = $('.hl-pick__flag', box), val = $('.hl-pick__val', box), base = box.dataset.flags;
+      const flag = (iso) => `${base}/${iso}.svg`;
+      let open = false, active = 0, results = [];
+      // read when opened: a page translated in the browser renames the options after this script runs
+      const countries = () => [...countrySelect.options].filter((o) => o.value).map((o) => {
+        const name = o.textContent.trim();
+        return { iso: o.value, name, first: fold(name), key: fold(name + ' ' + (data.names?.[o.value] || '')) };
+      });
+      const find = () => {
+        const all = countries(), term = fold(q.value);
+        if (!term) return all;
+        const rank = (c) => (c.first.startsWith(term) ? 0 : (' ' + c.first).includes(' ' + term) ? 1 : 2);
+        return all.filter((c) => c.key.includes(term)).sort((a, b) => rank(a) - rank(b));
+      };
+      const paint = () => {
+        results = find();
+        active = Math.min(active, Math.max(0, results.length - 1));
+        const chosen = countrySelect.value;
+        list.replaceChildren(...results.map((c, i) => {
+          const li = document.createElement('li');
+          li.id = 'hl-country-' + c.iso; li.setAttribute('role', 'option');
+          li.setAttribute('aria-selected', c.iso === chosen ? 'true' : 'false');
+          li.className = i === active ? 'is-active' : '';
+          const img = new Image(22, 22); img.src = flag(c.iso); img.alt = ''; img.loading = i < 12 ? 'eager' : 'lazy'; img.decoding = 'async'; img.className = 'hl-pick__flag';
+          const name = document.createElement('span'); name.textContent = c.name;
+          li.append(img, name);
+          li.addEventListener('mousemove', () => { if (active !== i) { active = i; mark(); } });
+          li.addEventListener('click', () => choose(c));
+          return li;
+        }));
+        none.hidden = results.length > 0;
+        mark();
+      };
+      const mark = () => {
+        [...list.children].forEach((li, i) => li.classList.toggle('is-active', i === active));
+        const li = list.children[active];
+        if (li) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else q.removeAttribute('aria-activedescendant');
+      };
+      // opens upwards when the hero has more room above the field than below it
+      const place = () => {
+        const b = btn.getBoundingClientRect(), hero = root.getBoundingClientRect();
+        const below = Math.min(innerHeight, hero.bottom) - b.bottom, above = b.top - Math.max(0, hero.top);
+        box.classList.toggle('is-up', below < 340 && above > below);
+      };
+      const show = (typed = '') => {
+        if (open) return;
+        open = true; place(); q.value = typed;
+        const at = countries().findIndex((c) => c.iso === countrySelect.value);
+        active = typed ? 0 : Math.max(0, at);
+        pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+        paint();
+        requestAnimationFrame(() => { if (open) { q.focus({ preventScroll: true }); mark(); } });
+      };
+      const hide = (refocus) => {
+        if (!open) return;
+        open = false; pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
+        if (refocus) btn.focus({ preventScroll: true });
+      };
+      const sync = () => {
+        const o = countrySelect.selectedOptions[0];
+        const chosen = o && o.value;
+        val.textContent = o ? o.textContent.trim() : '';
+        val.classList.toggle('is-empty', !chosen);
+        flagImg.hidden = !chosen;
+        if (chosen) flagImg.src = flag(o.value);
+        if (countrySelect.getAttribute('aria-invalid') === 'true') btn.setAttribute('aria-invalid', 'true'); else btn.removeAttribute('aria-invalid');
+      };
+      const choose = (c) => {
+        if (!c) return;
+        countrySelect.value = c.iso;
+        countrySelect.dispatchEvent(new Event('input', { bubbles: true }));
+        sync(); hide(true);
+      };
+      $('#hl-country-l', box)?.addEventListener('click', () => btn.focus());   // the field's name leads to it, as a label would
     btn.addEventListener('click', () => (open ? hide(true) : show()));
-    btn.addEventListener('keydown', (e) => {
-      if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); show(e.key); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); }
-    });
-    q.addEventListener('input', () => { active = 0; list.scrollTop = 0; paint(); });
-    q.addEventListener('keydown', (e) => {
-      const n = results.length;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { active = (active + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; mark(); } }
-      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); choose(results[active]); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(true); }
-      else if (e.key === 'Tab') hide(false);
-    });
-    document.addEventListener('pointerdown', (e) => { if (open && !box.contains(e.target)) hide(false); });
-    addEventListener('resize', () => open && place());
-    countrySelect.addEventListener('input', sync);
-    new MutationObserver(sync).observe(countrySelect, { attributes: true, attributeFilter: ['aria-invalid'] });
-    // the select stays in the form for anything that reads it, out of sight and out of the tab order
-    countrySelect.tabIndex = -1; countrySelect.setAttribute('aria-hidden', 'true');
-    btn.hidden = false; box.classList.add('is-on');
-    // the page's own dictionary may rename the placeholder after this runs: follow it
-    new MutationObserver(() => { if (!countrySelect.value) sync(); }).observe(countrySelect, { childList: true, subtree: true, characterData: true });
-    sync();
-    return { focus: () => btn.focus(), sync };
-  })();
+      btn.addEventListener('keydown', (e) => {
+        if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); show(e.key); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); }
+      });
+      q.addEventListener('input', () => { active = 0; list.scrollTop = 0; paint(); });
+      q.addEventListener('keydown', (e) => {
+        const n = results.length;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { active = (active + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; mark(); } }
+        else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); choose(results[active]); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(true); }
+        else if (e.key === 'Tab') hide(false);
+      });
+      document.addEventListener('pointerdown', (e) => { if (open && !box.contains(e.target)) hide(false); });
+      addEventListener('resize', () => open && place());
+      countrySelect.addEventListener('input', sync);
+      new MutationObserver(sync).observe(countrySelect, { attributes: true, attributeFilter: ['aria-invalid'] });
+      // the select stays in the form for anything that reads it, out of sight and out of the tab order
+      countrySelect.tabIndex = -1; countrySelect.setAttribute('aria-hidden', 'true');
+      btn.hidden = false; box.classList.add('is-on');
+      // the page's own dictionary may rename the placeholder after this runs: follow it
+      new MutationObserver(() => { if (!countrySelect.value) sync(); }).observe(countrySelect, { childList: true, subtree: true, characterData: true });
+      sync();
+      return { focus: () => btn.focus(), sync };
+    })();
 
-  const ready = () => {
-    const name = nameInput.value.trim();
-    nameInput.removeAttribute('aria-invalid'); countrySelect.removeAttribute('aria-invalid'); msg.textContent = '';
-    if (name.length < 2) { nameInput.setAttribute('aria-invalid', 'true'); msg.textContent = text.nameFirst; nameInput.focus(); return null; }
-    if (!data.places[countrySelect.value]) { countrySelect.setAttribute('aria-invalid', 'true'); msg.textContent = text.countryFirst; pick.focus(); return null; }
-    return { name, iso: countrySelect.value, country: countrySelect.selectedOptions[0].textContent.trim() };
-  };
-
-  const sign = ({ name, iso, country }) => {
-    signed = true;
-    // The name goes on in this tab's storage, as it does from the home page, so the pledge page can write it for the family.
-    try { sessionStorage.setItem('fp-family-name', name); } catch { /* private mode: the family types it again */ }
-    const [lat, lng] = data.places[iso], at = unit(lat, lng);
-    const known = lit.some((place) => place.iso === iso);
-
-    if (gl && count) {
-      const fresh = [];
-      const put = (a, b, color, kind, size, seed, order, t = 0) => fresh.push(a[0], a[1], a[2], b[0], b[1], b[2], color[0], color[1], color[2], kind, size, seed, order, t);
-      put(at, at, [1, 0.9, 0.62], 5, 11, 0.5, LIT);
-      if (!arc(at, LIT, 0.31, (p, ...rest) => put(p, p, ...rest))) for (let i = 0; i < ARC; i++) put(at, at, [0, 0, 0], 4, 0, 0, 9999, 2);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, spare * STRIDE * 4, new Float32Array(fresh));
-    }
-    S.hit = at; S.to = { lat: Math.max(-50, Math.min(58, lat)), lng };
-    clearTimeout(opening);
-    tweens = tweens.filter((t) => !['stars', 'form', 'lit', 'hands', 'zoom', 'aim', 'ping'].includes(t.key));   // signed before the entrance ended: finish it
-    Object.assign(S, { stars: 1, form: 1, hands: 1, lit: LIT, drop: 0, wave: -1, zoom: 1, aim: 0, burst: -1, ping: 0 });
-    Object.assign(drag, { lng: 0, lat: 0, vx: 0, vy: 0 }); called = null;
-    mine.textContent = fill(text.family, name);
-    tween('turn', 1, 1100, 0, ease.inOut);
-    tween('drop', 1, 900, 550, ease.in, () => {
-      tween('wave', 3.3, 2400, 0, ease.out);
-      tween('lit', LIT + 1, 1700, 0, ease.out);
-      S.glow = 1; tween('glow', 0.35, 2600, 300, ease.inOut);
-      S.burst = 0; tween('burst', 1.25, 2200, 500, ease.line);
-      showCounts(1, { families: 1, signatures: 1, countries: known ? 0 : 1 });
-    });
-    tween('charge', 0, 900, 0, ease.out);
-
-    $('[data-done-name]', done).textContent = fill(text.family, name);
-    $('[data-done-text]', done).textContent = fill(text.joined, country);
-    root.classList.add('is-signed'); show();
-    done.hidden = false;
-    $('[data-done-name]', done).focus({ preventScroll: true });
-    watchIt();
-  };
-
-  /* on a phone the globe is above the form: go up to see the light land, then come back to what follows */
-  const watchIt = () => {
-    const box = orb.getBoundingClientRect();
-    if (reduced || !gl || (box.top >= -box.height * 0.3 && box.bottom <= innerHeight + box.height * 0.3)) return;
-    let moved = false;
-    const own = () => { moved = true; };
-    ['wheel', 'touchmove', 'keydown'].forEach((type) => addEventListener(type, own, { once: true, passive: true }));
-    scrollTo({ top: scrollY + box.top - 12, behavior: 'smooth' });
-    setTimeout(() => { if (!moved && signed) scrollTo({ top: scrollY + done.getBoundingClientRect().bottom - innerHeight + 24, behavior: 'smooth' }); }, 3600);
-  };
-
-  const again = () => {
-    signed = false; done.hidden = true; root.classList.remove('is-signed');
-    tweens = tweens.filter((t) => !['lit', 'wave', 'drop', 'burst'].includes(t.key)); S.burst = -1; nextCall = performance.now() + 4000;
-    S.drop = 0; S.wave = -1; S.lit = LIT; S.charge = 0; seal.style.setProperty('--p', 0);
-    tween('turn', 0, 1400, 0, ease.inOut); tween('glow', 0, 800);
-    showCounts(1);
-    nameInput.focus({ preventScroll: true });
-    pick.sync();
-  };
-
-  /* pressing the seal: held with a finger or a mouse; from the keyboard one press fills it by itself */
-  const release = (finished) => {
-    cancelAnimationFrame(pressing); pressing = 0;
-    seal.classList.remove('is-held');
-    if (!finished) { seal.style.setProperty('--p', 0); tween('charge', 0, 500); }
-  };
-  const press = (byHand) => {
-    if (signed || pressing) return;
-    const who = ready();
-    if (!who) return;
-    if (reduced) { sign(who); return; }
-    pressed = performance.now(); handHeld = byHand;
-    seal.classList.add('is-held');
-    tweens = tweens.filter((t) => t.key !== 'charge');
-    const fillUp = (now) => {
-      const p = Math.min(1, (now - pressed) / HOLD);
-      seal.style.setProperty('--p', p.toFixed(3)); S.charge = ease.out(p); wake();
-      if (p < 1) { pressing = requestAnimationFrame(fillUp); return; }
-      release(true); sign(who);
+    const ready = () => {
+      const name = nameInput.value.trim();
+      nameInput.removeAttribute('aria-invalid'); countrySelect.removeAttribute('aria-invalid'); msg.textContent = '';
+      if (name.length < 2) { nameInput.setAttribute('aria-invalid', 'true'); msg.textContent = text.nameFirst; nameInput.focus(); return null; }
+      if (!data.places[countrySelect.value]) { countrySelect.setAttribute('aria-invalid', 'true'); msg.textContent = text.countryFirst; pick.focus(); return null; }
+      return { name, iso: countrySelect.value, country: countrySelect.selectedOptions[0].textContent.trim() };
     };
-    pressing = requestAnimationFrame(fillUp);
-    if (byHand) msg.textContent = '';
-  };
-  seal.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); seal.focus({ preventScroll: true }); press(true); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) => seal.addEventListener(type, () => { if (pressing && handHeld) { release(false); if (!signed) msg.textContent = text.hold; } }));
-  seal.addEventListener('click', (e) => { if (e.detail === 0) press(false); });   // the keyboard, or a screen reader
-  seal.addEventListener('contextmenu', (e) => e.preventDefault());
-  form.addEventListener('submit', (e) => { e.preventDefault(); press(false); });
-  [nameInput, countrySelect].forEach((field) => field.addEventListener('input', () => { field.removeAttribute('aria-invalid'); msg.textContent = ''; }));
-  $('[data-again]', done).addEventListener('click', again);
+
+    const sign = ({ name, iso, country }) => {
+      signed = true;
+      // The name goes on in this tab's storage, as it does from the home page, so the pledge page can write it for the family.
+      try { sessionStorage.setItem('fp-family-name', name); } catch { /* private mode: the family types it again */ }
+      const [lat, lng] = data.places[iso], at = unit(lat, lng);
+      const known = lit.some((place) => place.iso === iso);
+
+      if (gl && count) {
+        const fresh = [];
+        const put = (a, b, color, kind, size, seed, order, t = 0) => fresh.push(a[0], a[1], a[2], b[0], b[1], b[2], color[0], color[1], color[2], kind, size, seed, order, t);
+        put(at, at, [1, 0.9, 0.62], 5, 11, 0.5, LIT);
+        if (!arc(at, LIT, 0.31, (p, ...rest) => put(p, p, ...rest))) for (let i = 0; i < ARC; i++) put(at, at, [0, 0, 0], 4, 0, 0, 9999, 2);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, spare * STRIDE * 4, new Float32Array(fresh));
+      }
+      S.hit = at; S.to = { lat: Math.max(-50, Math.min(58, lat)), lng };
+      clearTimeout(opening);
+      tweens = tweens.filter((t) => !['stars', 'form', 'lit', 'hands', 'zoom', 'aim', 'ping'].includes(t.key));   // signed before the entrance ended: finish it
+      Object.assign(S, { stars: 1, form: 1, hands: 1, lit: LIT, drop: 0, wave: -1, zoom: 1, aim: 0, burst: -1, ping: 0 });
+      Object.assign(drag, { lng: 0, lat: 0, vx: 0, vy: 0 }); called = null;
+      mine.textContent = fill(text.family, name);
+      tween('turn', 1, 1100, 0, ease.inOut);
+      tween('drop', 1, 900, 550, ease.in, () => {
+        tween('wave', 3.3, 2400, 0, ease.out);
+        tween('lit', LIT + 1, 1700, 0, ease.out);
+        S.glow = 1; tween('glow', 0.35, 2600, 300, ease.inOut);
+        S.burst = 0; tween('burst', 1.25, 2200, 500, ease.line);
+        showCounts(1, { families: 1, signatures: 1, countries: known ? 0 : 1 });
+      });
+      tween('charge', 0, 900, 0, ease.out);
+
+      $('[data-done-name]', done).textContent = fill(text.family, name);
+      $('[data-done-text]', done).textContent = fill(text.joined, country);
+      root.classList.add('is-signed'); show();
+      done.hidden = false;
+      $('[data-done-name]', done).focus({ preventScroll: true });
+      watchIt();
+    };
+
+    /* on a phone the globe is above the form: go up to see the light land, then come back to what follows */
+    const watchIt = () => {
+      const box = orb.getBoundingClientRect();
+      if (reduced || !gl || (box.top >= -box.height * 0.3 && box.bottom <= innerHeight + box.height * 0.3)) return;
+      let moved = false;
+      const own = () => { moved = true; };
+      ['wheel', 'touchmove', 'keydown'].forEach((type) => addEventListener(type, own, { once: true, passive: true }));
+      scrollTo({ top: scrollY + box.top - 12, behavior: 'smooth' });
+      setTimeout(() => { if (!moved && signed) scrollTo({ top: scrollY + done.getBoundingClientRect().bottom - innerHeight + 24, behavior: 'smooth' }); }, 3600);
+    };
+
+    const again = () => {
+      signed = false; done.hidden = true; root.classList.remove('is-signed');
+      tweens = tweens.filter((t) => !['lit', 'wave', 'drop', 'burst'].includes(t.key)); S.burst = -1; nextCall = performance.now() + 4000;
+      S.drop = 0; S.wave = -1; S.lit = LIT; S.charge = 0; seal.style.setProperty('--p', 0);
+      tween('turn', 0, 1400, 0, ease.inOut); tween('glow', 0, 800);
+      showCounts(1);
+      nameInput.focus({ preventScroll: true });
+      pick.sync();
+    };
+
+    /* pressing the seal: held with a finger or a mouse; from the keyboard one press fills it by itself */
+    const release = (finished) => {
+      cancelAnimationFrame(pressing); pressing = 0;
+      seal.classList.remove('is-held');
+      if (!finished) { seal.style.setProperty('--p', 0); tween('charge', 0, 500); }
+    };
+    const press = (byHand) => {
+      if (signed || pressing) return;
+      const who = ready();
+      if (!who) return;
+      if (reduced) { sign(who); return; }
+      pressed = performance.now(); handHeld = byHand;
+      seal.classList.add('is-held');
+      tweens = tweens.filter((t) => t.key !== 'charge');
+      const fillUp = (now) => {
+        const p = Math.min(1, (now - pressed) / HOLD);
+        seal.style.setProperty('--p', p.toFixed(3)); S.charge = ease.out(p); wake();
+        if (p < 1) { pressing = requestAnimationFrame(fillUp); return; }
+        release(true); sign(who);
+      };
+      pressing = requestAnimationFrame(fillUp);
+      if (byHand) msg.textContent = '';
+    };
+    seal.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); seal.focus({ preventScroll: true }); press(true); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) => seal.addEventListener(type, () => { if (pressing && handHeld) { release(false); if (!signed) msg.textContent = text.hold; } }));
+    seal.addEventListener('click', (e) => { if (e.detail === 0) press(false); });   // the keyboard, or a screen reader
+    seal.addEventListener('contextmenu', (e) => e.preventDefault());
+    form.addEventListener('submit', (e) => { e.preventDefault(); press(false); });
+    [nameInput, countrySelect].forEach((field) => field.addEventListener('input', () => { field.removeAttribute('aria-invalid'); msg.textContent = ''; }));
+    $('[data-again]', done).addEventListener('click', again);
+  }
 
   /* ---------- start ---------- */
-  const still = () => { root.classList.add('no-gl'); show(); alive = false; tweens = []; cancelAnimationFrame(frame); frame = 0; };
-  if (!gl) { still(); return; }
+  const still = () => { root.classList.add('no-gl'); root.classList.remove('is-ready'); show(); alive = false; tweens = []; cancelAnimationFrame(frame); frame = 0; };
+  /* no scene to turn: the flat map and the list still show the family's country */
+  const flat = () => { still(); if (arriving && board) { board.scrollIntoView({ block: 'center' }); greet(); } };
+  if (!gl) { flat(); return; }
 
   root.classList.add('is-ready');
   const failsafe = setTimeout(show, 6000);   // the words never wait on the scene for long
@@ -619,6 +676,7 @@
       [sky, dots].forEach((prog) => { for (const name in prog.u) prog.u[name] = gl.getUniformLocation(prog.p, name); });
       quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       measure(); alive = true; wake();   // the sky first; the points follow
+      if (arriving && board) root.scrollIntoView({ block: 'center' });   // the scene only plays in view: bring the visitor to it
 
       stars(); land(); threads(); lights();
       await hands();
@@ -637,7 +695,7 @@
       }
     } catch (error) {
       console.warn('The hero scene could not start.', error);
-      still();
+      flat();
     }
   })();
 
@@ -655,6 +713,7 @@
   /* turning the globe by hand: a drag across it, with a little coasting after */
   orb.addEventListener('pointerdown', (e) => {
     if (e.button || reduced || !alive || S.aim > 0.05) return;
+    letGo();
     Object.assign(drag, { on: true, x: e.clientX, y: e.clientY, vx: 0, vy: 0 });
     try { orb.setPointerCapture(e.pointerId); } catch { /* the pointer is gone already */ }
     orb.classList.add('is-turning');
@@ -669,6 +728,7 @@
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => orb.addEventListener(type, () => {
     if (!drag.on) return;
     drag.on = false; drag.rest = performance.now() + 2600; orb.classList.remove('is-turning');
+    if (!signed && !shown_ && S.turn > 0) tween('turn', 0, 1600, 2600, ease.inOut);   // then back to its own drift
   }));
   root.addEventListener('pointerleave', () => { pointer.at = null; pointer.tx = pointer.ty = 0; wake(); });
 })();

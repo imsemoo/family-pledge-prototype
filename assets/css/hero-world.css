@@ -20,12 +20,12 @@
 .hl :focus-visible { outline: 2px solid var(--hl-gold); outline-offset: 3px; border-radius: 4px; }
 
 /* the site's header joins the night while the hero is at the top, and turns back to paper once the page moves */
-:root:has(.hl) .header { transition: background-color 300ms; }
-:root:has(.hl) .header:not(.scrolled) { background: var(--hl-night); backdrop-filter: none; }
-:root:has(.hl) .header:not(.scrolled) .brand { color: #fff; }
-:root:has(.hl) .header:not(.scrolled) :is(.nav a, .lang > button, .acct, .menu-btn) { color: rgb(238 244 246 / 0.82); }
-:root:has(.hl) .header:not(.scrolled) :is(.nav a, .lang > button, .acct, .menu-btn):hover { color: #fff; background: rgb(255 255 255 / 0.08); }
-:root:has(.hl) .header:not(.scrolled) .nav a[aria-current="page"] { color: var(--hl-gold-soft); }
+:root:has(.hl:not(.hl--map)) .header { transition: background-color 300ms; }
+:root:has(.hl:not(.hl--map)) .header:not(.scrolled) { background: var(--hl-night); backdrop-filter: none; }
+:root:has(.hl:not(.hl--map)) .header:not(.scrolled) .brand { color: #fff; }
+:root:has(.hl:not(.hl--map)) .header:not(.scrolled) :is(.nav a, .lang > button, .acct, .menu-btn) { color: rgb(238 244 246 / 0.82); }
+:root:has(.hl:not(.hl--map)) .header:not(.scrolled) :is(.nav a, .lang > button, .acct, .menu-btn):hover { color: #fff; background: rgb(255 255 255 / 0.08); }
+:root:has(.hl:not(.hl--map)) .header:not(.scrolled) .nav a[aria-current="page"] { color: var(--hl-gold-soft); }
 
 /* ---------- the stage ---------- */
 .hl { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: calc(100svh - 4.6rem); overflow: hidden;
@@ -33,6 +33,20 @@
 [dir='ltr'] .hl { background: radial-gradient(120% 90% at 70% 55%, #0d2c38 0%, #081f29 45%, var(--hl-night) 100%); }
 .hl__canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; display: block; }
 .hl.no-gl .hl__canvas { display: none; }
+
+/* the night ends in a dawn: the page below rises over the hero's edge like a horizon, with first light along it */
+.hl:not(.hl--map)::after { content: ''; position: absolute; z-index: 0; inset-inline: -12%; inset-block-end: -1px; height: clamp(2.6rem, 5.5vw, 4.6rem);
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: var(--mist, #f3f7f9);
+  box-shadow: 0 -1px 0 rgb(249 216 146 / 0.9), 0 -10px 26px rgb(244 183 64 / 0.28), 0 -34px 80px rgb(64 157 183 / 0.22); pointer-events: none; }
+.hl:not(.hl--map) .hl__grid { position: relative; z-index: 1; padding-block-end: clamp(4rem, 8vw, 6.2rem); }
+
+/* ---------- the same world on the participants page, in the map's own frame ---------- */
+.hl--map { min-height: 0; aspect-ratio: 5 / 4; border-radius: 22px; display: grid; place-items: center; }
+.hl--map .hl__orb { width: auto; height: 96%; max-width: 96%; }
+/* the flat map and its pins stay in the page, and show until the globe is drawing: a browser that cannot draw it keeps the map */
+.hl--map:not(.is-ready) { display: none; }
+[data-wmap]:has(.hl--map.is-ready) :is(.wm__map, .wm__flat-note) { display: none; }
+@media (max-width: 900px) { .hl--map { aspect-ratio: 1; } }
 
 /* ---------- the two halves ---------- */
 .hl__grid { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: clamp(1rem, 3vw, 3rem); width: 100%; max-width: 92rem; margin-inline: auto; padding: 1rem clamp(1rem, 4vw, 3.5rem) 2rem; }
@@ -74,6 +88,7 @@
 .hl-pick { position: relative; }
 .hl-pick.is-on select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .hl-pick__btn { display: flex; align-items: center; gap: 0.55rem; width: 100%; min-height: 44px; padding: 0.3rem 0; background: transparent; border: 0; border-block-end: 1px solid rgb(238 244 246 / 0.34); text-align: start; cursor: pointer; font-size: 1.05rem; transition: border-color 200ms; }
+.hl-pick__btn[hidden] { display: none; }
 .hl-pick__btn:hover { border-block-end-color: rgb(238 244 246 / 0.6); }
 .hl-pick__btn[aria-expanded='true'], .hl-pick__btn:focus-visible { outline: none; border-block-end-color: var(--hl-gold); box-shadow: 0 1px 0 var(--hl-gold); }
 .hl-pick__btn[aria-invalid] { border-block-end-color: var(--hl-rose); }
@@ -168,7 +183,7 @@
 .is-ltr .hl__title { font-size: clamp(2.4rem, 4.2vw, 4rem); line-height: 1.1; }
 
 @media (max-width: 860px) {
-  .hl__grid { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 0.5rem; padding-block-end: 2rem; }
+  .hl__grid { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 0.5rem; }
   .hl__orb { order: -1; width: min(100%, 46svh, 26rem); }
   .hl__copy { max-width: none; }
   .hl__title { font-size: clamp(2.5rem, 11.5vw, 3.6rem); }
