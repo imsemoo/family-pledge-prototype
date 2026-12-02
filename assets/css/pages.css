@@ -1555,3 +1555,40 @@ html[dir="rtl"] .nf__links a { padding: 0.5rem 0.5rem 0.5rem 0.9rem; }
   .dv.is-zoom .dv__sheet { overflow-x: auto; justify-items: start; border-radius: 14px; }
   .dv.is-zoom .dv__page img { width: 190%; max-width: none; }
 }
+
+/* the sealed pledge speaks the home hero's language: a new light, and the way to see it on the globe */
+.done__light { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; font-weight: 500; color: #9a6a00; }
+.done__light i { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--light); box-shadow: 0 0 0 4px rgb(244 183 64 / 0.22), 0 0 14px rgb(244 183 64 / 0.9); }
+.done__globe { display: flex; align-items: center; gap: 0.9rem; width: 100%; padding: 0.85rem 1.1rem; border-radius: var(--r-m); background: radial-gradient(120% 160% at 100% 0%, #123a48, #061820 70%); color: #eef4f6; line-height: 1.5; transition: transform var(--d-2) var(--e-out); }
+.is-ltr .done__globe { background: radial-gradient(120% 160% at 0% 0%, #123a48, #061820 70%); }
+.done__globe:hover { transform: translateY(-2px); }
+.done__globe > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
+.done__globe b { font-family: var(--f-display); font-weight: 700; color: var(--light); }
+.done__globe small { color: rgb(238 244 246 / 0.7); font-size: 0.85rem; }
+.done__globe .ic { flex: none; color: var(--light); }
+.done__spark { flex: none; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: radial-gradient(circle, #fff 0 8%, var(--light) 9% 16%, rgb(244 183 64 / 0.35) 17% 34%, transparent 60%); }
+@media (prefers-reduced-motion: reduce) { .done__globe { transition: none; } }
+/* the stage the certificate is held on sits under the same night sky as the home hero */
+.sign2__stage { background:
+  radial-gradient(60% 45% at 12% 8%, rgb(64 157 183 / 0.26), transparent 70%),
+  radial-gradient(55% 40% at 92% 96%, rgb(176 58 98 / 0.2), transparent 70%),
+  radial-gradient(1.2px 1.2px at 18% 22%, rgb(238 244 246 / 0.7) 50%, transparent 51%),
+  radial-gradient(1px 1px at 72% 14%, rgb(238 244 246 / 0.6) 50%, transparent 51%),
+  radial-gradient(1.4px 1.4px at 86% 38%, rgb(249 216 146 / 0.8) 50%, transparent 51%),
+  radial-gradient(1px 1px at 8% 64%, rgb(238 244 246 / 0.55) 50%, transparent 51%),
+  radial-gradient(1.2px 1.2px at 34% 88%, rgb(238 244 246 / 0.6) 50%, transparent 51%),
+  radial-gradient(1px 1px at 58% 6%, rgb(238 244 246 / 0.5) 50%, transparent 51%),
+  radial-gradient(1.3px 1.3px at 94% 72%, rgb(238 244 246 / 0.65) 50%, transparent 51%),
+  radial-gradient(1px 1px at 46% 94%, rgb(249 216 146 / 0.7) 50%, transparent 51%),
+  radial-gradient(120% 90% at 50% 50%, #0d2c38 0%, #081f29 55%, #061820 100%); }
+
+/* the document has its own frame now: it is held straight, so its small type stays sharp, with a paper's corners */
+.sign2 .cert, .sign2 .cert.is-sealed { border-radius: 8px; }
+.sign2 .cert { transform: none; width: 96%; }
+/* the hands stand back while the family writes, and come forward to hold the pledge once it is sealed */
+.sign2__hand { opacity: 0.42; transition: transform 900ms var(--e-out), opacity 900ms var(--e-out); }
+.sign2:has(.cert.is-sealed) .sign2__hand { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .sign2__hand { transition: none; } }
+.sign2 .cert.is-sealed { transform: scale(1.04); }
+/* the name and country are written in the hand the document is set in */
+.cert__fill { font-family: "Amiri", var(--f-display); font-kerning: none; }
