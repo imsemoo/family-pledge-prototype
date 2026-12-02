@@ -1585,6 +1585,7 @@ html[dir="rtl"] .nf__links a { padding: 0.5rem 0.5rem 0.5rem 0.9rem; }
 /* the document has its own frame now: it is held straight, so its small type stays sharp, with a paper's corners */
 .sign2 .cert, .sign2 .cert.is-sealed { border-radius: 8px; }
 .sign2 .cert { transform: none; width: 96%; }
+.cert__seal { left: 80.6%; }
 /* the hands stand back while the family writes, and come forward to hold the pledge once it is sealed */
 .sign2__hand { opacity: 0.42; transition: transform 900ms var(--e-out), opacity 900ms var(--e-out); }
 .sign2:has(.cert.is-sealed) .sign2__hand { opacity: 1; }
